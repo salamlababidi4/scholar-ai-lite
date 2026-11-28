@@ -17,6 +17,9 @@ from fastapi import File, UploadFile
 
 from backend.app.services.pdf_service import extract_pdf_text
 
+from backend.app.services.ingestion_service import ingest_paper
+from backend.app.services.indexing_service import index_paper_embeddings
+
 router = APIRouter(prefix="/papers", tags=["Papers"])
 
 DbSession = Annotated[Session, Depends(get_db)]
@@ -169,3 +172,39 @@ def get_paper(paper_id: int, db: DbSession):
         )
 
     return paper
+
+@router.post("/{paper_id}/process")
+def process_paper(paper_id: int, db: DbSession):
+    paper = db.get(Paper, paper_id)
+
+    if paper is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Paper not found",
+        )
+
+    try:
+        ingestion = ingest_paper(paper_id, db)
+        indexing = index_paper_embeddings(paper_id, db)
+
+        return {
+            "paper_id": paper_id,
+            "page_count": ingestion["page_count"],
+            "chunk_count": ingestion["chunk_count"],
+            "indexed_chunks": indexing["indexed_chunks"],
+            "status": "ready",
+        }
+
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Paper processing failed",
+        )
