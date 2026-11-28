@@ -1,22 +1,25 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+
 from backend.app.core.database import check_database_connection
 from backend.app.api.papers import router as papers_router
+from backend.app.api.search import router as search_router
 
 
 app = FastAPI(
-    title="Synapse Scholar AI",
-    description="AI-powered academic research intelligence platform",
-    version="0.1.0"
+    title="Scholar AI Lite",
+    description="AI-powered academic research assistant",
+    version="0.1.0",
 )
 
 app.include_router(papers_router)
+app.include_router(search_router)
 
 
 @app.get("/")
 def root():
     return {
-        "message": "Welcome to Synapse Scholar AI",
-        "status": "running"
+        "message": "Welcome to Scholar AI Lite",
+        "status": "running",
     }
 
 
@@ -24,10 +27,8 @@ def root():
 def health_check():
     return {
         "status": "healthy",
-        "service": "synapse-scholar-backend"
+        "service": "scholar-lite-backend",
     }
-
-from fastapi import HTTPException
 
 
 @app.get("/health/database")
@@ -37,13 +38,11 @@ def database_health():
 
         return {
             "status": "connected",
-            "database": database_name
+            "database": database_name,
         }
 
     except Exception:
         raise HTTPException(
             status_code=503,
-            detail="Database connection unavailable"
+            detail="Database connection unavailable",
         )
-
-    

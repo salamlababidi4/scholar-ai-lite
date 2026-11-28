@@ -1,21 +1,21 @@
 services:
   db:
     image: pgvector/pgvector:pg17
-    container_name: synapse-scholar-db
+    container_name: scholar-lite-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: scholar
-      POSTGRES_PASSWORD: scholar_dev_password
-      POSTGRES_DB: synapse_scholar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: scholar_lite
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - lite_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U scholar -d synapse_scholar"]
+      test: ["CMD-SHELL", "pg_isready -U scholar -d scholar_lite"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
-  postgres_data:
+  lite_postgres_data:
