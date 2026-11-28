@@ -1,0 +1,357 @@
+import streamlit as st
+import requests
+
+API_URL = "http://127.0.0.1:8001"
+
+st.set_page_config(
+    page_title="Scholar AI Lite",
+    page_icon="📚",
+    layout="wide",
+)
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+# Sidebar
+with st.sidebar:
+    st.title("📚 Scholar AI Lite")
+    st.caption("AI-Powered Research Assistant")
+
+    page = st.radio(
+        "Navigation",
+        [
+            "Research Chat",
+            "Upload Papers",
+            "Paper Library",
+            "Bibliometric Analysis",
+        ],
+    )
+
+    st.divider()
+
+    try:
+        response = requests.get(
+            f"{API_URL}/papers/",
+            timeout=5,
+        )
+        response.raise_for_status()
+        papers = response.json()
+        st.success("Backend connected")
+    except requests.RequestException:
+        papers = []
+        st.error("Backend disconnected")
+
+    st.caption("Local AI • Private • Free")
+
+# Research Chat
+if page == "Research Chat":
+    st.title("Research Assistant")
+    st.caption(
+        "Ask questions about your research papers."
+    )
+
+    paper_options = {"All papers": None}
+
+    for paper in papers:
+        paper_options[
+            f"{paper['title']} (ID: {paper['id']})"
+        ] = paper["id"]
+
+    selected_paper = st.selectbox(
+        "Select research paper",
+        list(paper_options.keys()),
+    )
+
+    paper_id = paper_options[selected_paper]
+
+    if st.button("Clear conversation"):
+        st.session_state.messages = []
+        st.rerun()
+
+    def display_sources(sources):
+        if sources:
+            with st.expander("View research sources"):
+                for i, source in enumerate(sources):
+                    st.markdown(
+                        f"**Source {i + 1}: "
+                        f"{source['title']}**"
+                    )
+
+                    st.caption(
+                        f"Page {source['page_number']} | "
+                        f"Similarity: {source['similarity']:.4f}"
+                    )
+
+                    st.write(source["text"])
+                    st.divider()
+
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+            display_sources(message.get("sources", []))
+
+    question = st.chat_input(
+        "Ask a research question..."
+    )
+
+    if question:
+        st.session_state.messages.append({
+            "role": "user",
+            "content": question,
+        })
+
+        with st.chat_message("user"):
+            st.markdown(question)
+
+        with st.chat_message("assistant"):
+            with st.spinner("Analyzing research papers..."):
+                try:
+                    response = requests.post(
+                        f"{API_URL}/chat/",
+                        json={
+                            "question": question,
+                            "paper_id": paper_id,
+                            "top_k": 3,
+                        },
+                        timeout=200,
+                    )
+
+                    response.raise_for_status()
+                    result = response.json()
+
+                    answer = result["answer"]
+                    sources = result.get("sources", [])
+
+                    st.markdown(answer)
+                    display_sources(sources)
+
+                    st.session_state.messages.append({
+                        "role": "assistant",
+                        "content": answer,
+                        "sources": sources,
+                    })
+
+                except requests.RequestException as exc:
+                    st.error(f"Request failed: {exc}")
+
+# Upload Papers
+elif page == "Upload Papers":
+    import hashlib
+
+    st.title("Upload Research Papers")
+    st.caption("Automatically extract research paper metadata.")
+
+    uploaded_file = st.file_uploader(
+        "Upload research PDF",
+        type=["pdf"],
+        help="Maximum file size: 20 MB",
+    )
+
+    if uploaded_file is not None:
+        file_bytes = uploaded_file.getvalue()
+        file_hash = hashlib.sha256(file_bytes).hexdigest()
+
+        if uploaded_file.size > 20 * 1024 * 1024:
+            st.error("PDF exceeds the 20 MB limit.")
+            st.stop()
+
+        # Automatically extract metadata for a new PDF
+        if st.session_state.get("uploaded_hash") != file_hash:
+
+            with st.spinner(
+                "AI is reading your paper and extracting metadata..."
+            ):
+                try:
+                    response = requests.post(
+                        f"{API_URL}/papers/upload",
+                        files={
+                            "file": (
+                                uploaded_file.name,
+                                file_bytes,
+                                "application/pdf",
+                            )
+                        },
+                        timeout=240,
+                    )
+
+                    response.raise_for_status()
+                    upload_data = response.json()
+                    metadata = upload_data.get("metadata", {})
+
+                    st.session_state.upload_data = upload_data
+                    st.session_state.uploaded_hash = file_hash
+
+                    for field in [
+                        "title",
+                        "authors",
+                        "abstract",
+                        "doi",
+                        "source",
+                    ]:
+                        st.session_state[f"meta_{field}"] = (
+                            metadata.get(field) or ""
+                        )
+
+                    st.session_state.meta_year = metadata.get(
+                        "publication_year"
+                    )
+
+                    st.session_state.processed_paper = None
+
+                except requests.RequestException as exc:
+                    st.error(f"Metadata extraction failed: {exc}")
+                    st.stop()
+
+        upload_data = st.session_state.upload_data
+
+        st.success("Automatic metadata extraction completed.")
+        st.caption(f"PDF pages: {upload_data['page_count']}")
+
+        st.subheader("Detected Paper Information")
+
+        with st.form("metadata_review_form"):
+
+            title = st.text_input(
+                "Paper title",
+                key="meta_title",
+            )
+
+            authors = st.text_input(
+                "Authors",
+                key="meta_authors",
+            )
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                year = st.number_input(
+                    "Publication year",
+                    min_value=1500,
+                    max_value=2100,
+                    step=1,
+                    value=None,
+                    key="meta_year",
+                )
+
+            with col2:
+                doi = st.text_input(
+                    "DOI",
+                    key="meta_doi",
+                )
+
+            source = st.text_input(
+                "Journal or conference",
+                key="meta_source",
+            )
+
+            abstract = st.text_area(
+                "Abstract",
+                key="meta_abstract",
+                height=200,
+            )
+
+            submitted = st.form_submit_button(
+                "Confirm & Process Paper",
+                type="primary",
+                use_container_width=True,
+                disabled=(
+                    st.session_state.processed_paper is not None
+                ),
+            )
+
+        if submitted:
+            progress = st.progress(0)
+            status = st.empty()
+            paper_id = None
+
+            try:
+                status.info("Registering research paper...")
+
+                metadata = {
+                    "title": title.strip() or uploaded_file.name[:-4],
+                    "authors": authors.strip() or None,
+                    "abstract": abstract.strip() or None,
+                    "doi": doi.strip() or None,
+                    "publication_year": year,
+                    "source": source.strip() or None,
+                }
+
+                response = requests.post(
+                    f"{API_URL}/papers/",
+                    json=metadata,
+                    timeout=30,
+                )
+
+                response.raise_for_status()
+                paper_id = response.json()["id"]
+
+                progress.progress(30)
+                status.info("Attaching PDF...")
+
+                response = requests.post(
+                    f"{API_URL}/papers/{paper_id}/attach-pdf",
+                    params={
+                        "stored_filename":
+                            upload_data["stored_filename"]
+                    },
+                    timeout=30,
+                )
+
+                response.raise_for_status()
+
+                progress.progress(60)
+                status.info("Generating AI embeddings...")
+
+                response = requests.post(
+                    f"{API_URL}/papers/{paper_id}/process",
+                    timeout=300,
+                )
+
+                response.raise_for_status()
+                result = response.json()
+
+                st.session_state.processed_paper = result
+
+                progress.progress(100)
+                status.success("Paper processed successfully!")
+
+            except requests.RequestException as exc:
+                status.error("Paper processing failed.")
+
+                if exc.response is not None:
+                    st.error(exc.response.text)
+                else:
+                    st.error(str(exc))
+
+                if paper_id is not None:
+                    st.warning(
+                        f"Paper #{paper_id} may be partially registered."
+                    )
+
+        result = st.session_state.get("processed_paper")
+
+        if result is not None:
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric("Pages", result["page_count"])
+            col2.metric("Chunks", result["chunk_count"])
+            col3.metric(
+                "Indexed chunks",
+                result["indexed_chunks"],
+            )
+
+            st.success("Your paper is ready for Research Chat!")
+                            
+# Paper Library
+elif page == "Paper Library":
+    st.title("Research Paper Library")
+
+    if papers:
+        st.dataframe(papers, use_container_width=True)
+    else:
+        st.info("No research papers available.")
+
+# Bibliometric Analysis
+elif page == "Bibliometric Analysis":
+    st.title("Bibliometric Analysis")
+    st.info("Excel-based bibliometric analysis coming soon.")

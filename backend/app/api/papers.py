@@ -20,6 +20,8 @@ from backend.app.services.pdf_service import extract_pdf_text
 from backend.app.services.ingestion_service import ingest_paper
 from backend.app.services.indexing_service import index_paper_embeddings
 
+from backend.app.services.metadata_service import extract_metadata
+
 router = APIRouter(prefix="/papers", tags=["Papers"])
 
 DbSession = Annotated[Session, Depends(get_db)]
@@ -93,7 +95,7 @@ def upload_paper(file: UploadFile = File(...)):
             detail=f"Cannot process PDF: {exc}",
         )
 
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
     stored_filename = f"{uuid4().hex}.pdf"
     stored_path = UPLOAD_DIR / stored_filename
@@ -102,11 +104,13 @@ def upload_paper(file: UploadFile = File(...)):
 
     try:
         extracted = extract_pdf_text(stored_path)
-    except Exception:
+        metadata = extract_metadata(stored_path)
+
+    except Exception as exc:
         stored_path.unlink(missing_ok=True)
         raise HTTPException(
             status_code=422,
-            detail="PDF text extraction failed",
+            detail=f"PDF processing failed: {exc}",
         )
 
     return {
@@ -114,7 +118,9 @@ def upload_paper(file: UploadFile = File(...)):
         "stored_filename": stored_filename,
         "page_count": extracted["page_count"],
         "pages": extracted["pages"],
+        "metadata": metadata,
     }
+
 
 @router.post("/{paper_id}/attach-pdf")
 def attach_pdf_to_paper(
