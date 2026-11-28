@@ -3,6 +3,7 @@ from fastapi import FastAPI, HTTPException
 from backend.app.core.database import check_database_connection
 from backend.app.api.papers import router as papers_router
 from backend.app.api.search import router as search_router
+from backend.app.api.chat import router as chat_router
 
 
 app = FastAPI(
@@ -13,7 +14,7 @@ app = FastAPI(
 
 app.include_router(papers_router)
 app.include_router(search_router)
-
+app.include_router(chat_router)
 
 @app.get("/")
 def root():
