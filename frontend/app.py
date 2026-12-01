@@ -345,12 +345,69 @@ elif page == "Upload Papers":
 # Paper Library
 elif page == "Paper Library":
     st.title("Research Paper Library")
+    st.caption("Explore and manage your research collection.")
+
+    st.metric("Total Papers", len(papers))
 
     if papers:
-        st.dataframe(papers, use_container_width=True)
-    else:
-        st.info("No research papers available.")
+        col1, col2 = st.columns([2, 1])
 
+        with col1:
+            search = st.text_input(
+                "Search papers",
+                placeholder="Search by title or author..."
+            )
+
+        with col2:
+            years = sorted(
+                {p["publication_year"] for p in papers
+                 if p.get("publication_year")},
+                reverse=True
+            )
+
+            selected_year = st.selectbox(
+                "Publication Year",
+                ["All Years"] + years
+            )
+
+        filtered = [
+            p for p in papers
+            if (
+                search.lower() in (p.get("title") or "").lower()
+                or search.lower() in (p.get("authors") or "").lower()
+            )
+            and (
+                selected_year == "All Years"
+                or p.get("publication_year") == selected_year
+            )
+        ]
+
+        st.caption(f"Showing {len(filtered)} papers")
+
+        for paper in filtered:
+            with st.expander(paper["title"]):
+                st.write("**Authors:**", paper.get("authors") or "Unknown")
+                st.write("**Year:**", paper.get("publication_year") or "Unknown")
+                st.write("**Source:**", paper.get("source") or "Unknown")
+                st.write("**Paper ID:**", paper["id"])
+
+                if paper.get("doi"):
+                    st.markdown(
+                        f'**DOI:** [{paper["doi"]}]'
+                        f'(https://doi.org/{paper["doi"]})'
+                    )
+
+                st.markdown("**Abstract**")
+                st.write(
+                    paper.get("abstract") or "Abstract unavailable."
+                )
+
+        if not filtered:
+            st.warning("No matching papers found.")
+
+    else:
+        st.info("Upload your first research paper to get started.")
+        
 # Bibliometric Analysis
 elif page == "Bibliometric Analysis":
     st.title("Bibliometric Analysis")
