@@ -407,8 +407,187 @@ elif page == "Paper Library":
 
     else:
         st.info("Upload your first research paper to get started.")
-        
+
 # Bibliometric Analysis
 elif page == "Bibliometric Analysis":
+    import pandas as pd
+    from services.bibliometric_service import (
+        analyze_bibliometrics,
+        generate_excel_report
+    )
+
     st.title("Bibliometric Analysis")
-    st.info("Excel-based bibliometric analysis coming soon.")
+
+    st.caption(
+        "Analyze research publications using "
+        "Scopus data and export Excel reports."
+    )
+
+    uploaded_csv = st.file_uploader(
+        "Upload Scopus CSV Export",
+        type=["csv"],
+        key="bibliometric_csv"
+    )
+
+    if uploaded_csv is not None:
+        try:
+            df = pd.read_csv(
+                uploaded_csv,
+                encoding="utf-8-sig"
+            )
+
+            if "Title" not in df.columns:
+                st.error(
+                    "Please upload a valid Scopus CSV "
+                    "containing a Title column."
+                )
+                st.stop()
+
+            results = analyze_bibliometrics(df)
+
+            summary = dict(zip(
+                results["Summary"]["Metric"],
+                results["Summary"]["Value"]
+            ))
+
+            st.success("Analysis completed successfully!")
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            col1.metric(
+                "Publications",
+                int(summary["Total Publications"])
+            )
+
+            col2.metric(
+                "Total Citations",
+                int(summary["Total Citations"])
+            )
+
+            col3.metric(
+                "Average Citations",
+                summary["Average Citations"]
+            )
+
+            col4.metric(
+                "Author Names",
+                int(summary["Unique Author Names"])
+            )
+
+            st.divider()
+
+            st.subheader("Publication Trends")
+
+            if not results["Publication Trends"].empty:
+                st.line_chart(
+                    results["Publication Trends"]
+                    .set_index("Year")
+                )
+
+            st.subheader("Most Productive Authors")
+
+            if not results["Authors"].empty:
+                st.bar_chart(
+                    results["Authors"]
+                    .head(10)
+                    .set_index("Author")
+                )
+
+            st.subheader("Most Frequent Keywords")
+
+            if not results["Keywords"].empty:
+                st.bar_chart(
+                    results["Keywords"]
+                    .head(10)
+                    .set_index("Keyword")
+                )
+
+            st.subheader("Most Cited Publications")
+
+            st.dataframe(
+                results["Top Cited Papers"],
+                use_container_width=True,
+                hide_index=True
+            )
+            st.subheader("Geographic Distribution")
+
+            if not results["Countries"].empty:
+                st.metric(
+                    "Countries Represented",
+                    len(results["Countries"])
+                )
+
+                st.bar_chart(
+                    results["Countries"]
+                    .head(15)
+                    .set_index("Country"),
+                    horizontal=True
+                )
+            else:
+                st.info("No countries could be extracted.")
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                st.subheader("Leading Publication Sources")
+
+                if not results["Sources"].empty:
+                    st.bar_chart(
+                        results["Sources"]
+                        .head(10)
+                        .set_index("Source"),
+                        horizontal=True
+                    )
+
+            with col2:
+                st.subheader("Document Types")
+
+                if not results["Document Types"].empty:
+                    st.bar_chart(
+                        results["Document Types"]
+                        .set_index("Document Type")
+                    )
+                    
+            st.subheader("Additional Analysis")
+
+            for name in [
+                "Authors",
+                "Keywords",
+                "Sources",
+                "Countries",
+                "Document Types"
+            ]:
+                with st.expander(name):
+                    if results[name].empty:
+                        st.info("No data available.")
+                    else:
+                        st.dataframe(
+                            results[name],
+                            use_container_width=True,
+                            hide_index=True
+                        )
+
+            st.divider()
+
+            st.subheader("Export Bibliometric Report")
+
+            excel_file = generate_excel_report(results)
+
+            st.download_button(
+                label="Download Excel Report",
+                data=excel_file,
+                file_name="bibliometric_analysis.xlsx",
+                mime=(
+                    "application/vnd.openxmlformats-"
+                    "officedocument.spreadsheetml.sheet"
+                ),
+                type="primary"
+            )
+
+        except Exception as e:
+            st.error(f"Analysis failed: {e}")
+
+    else:
+        st.info(
+            "Upload a Scopus CSV file to begin."
+        )
