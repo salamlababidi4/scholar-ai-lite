@@ -42,33 +42,33 @@ with st.sidebar:
         st.error("Backend disconnected")
 
     st.caption("Local AI • Private • Free")
-
 # Research Chat
 if page == "Research Chat":
+    from pathlib import Path
+    from services.pdf_viewer_service import render_pdf_page
+
     st.title("Research Assistant")
-    st.caption(
-        "Ask questions about your research papers."
-    )
+    st.caption("Ask questions and verify answers in the original PDF.")
 
-    paper_options = {"All papers": None}
+    if "pdf_viewer" not in st.session_state:
+        st.session_state.pdf_viewer = None
 
-    for paper in papers:
-        paper_options[
-            f"{paper['title']} (ID: {paper['id']})"
-        ] = paper["id"]
+    def open_source(source):
+        st.session_state.pdf_viewer = {
+            "paper_id": source["paper_id"],
+            "title": source["title"],
+            "page_number": source["page_number"],
+            "source_page": source["page_number"],
+            "source_text": source["text"]
+        }
 
-    selected_paper = st.selectbox(
-        "Select research paper",
-        list(paper_options.keys()),
-    )
+    def change_page(direction):
+        st.session_state.pdf_viewer["page_number"] += direction
 
-    paper_id = paper_options[selected_paper]
+    def close_viewer():
+        st.session_state.pdf_viewer = None
 
-    if st.button("Clear conversation"):
-        st.session_state.messages = []
-        st.rerun()
-
-    def display_sources(sources):
+    def display_sources(sources, message_id):
         if sources:
             with st.expander("View research sources"):
                 for i, source in enumerate(sources):
@@ -83,57 +83,214 @@ if page == "Research Chat":
                     )
 
                     st.write(source["text"])
-                    st.divider()
 
-    for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-            display_sources(message.get("sources", []))
-
-    question = st.chat_input(
-        "Ask a research question..."
-    )
-
-    if question:
-        st.session_state.messages.append({
-            "role": "user",
-            "content": question,
-        })
-
-        with st.chat_message("user"):
-            st.markdown(question)
-
-        with st.chat_message("assistant"):
-            with st.spinner("Analyzing research papers..."):
-                try:
-                    response = requests.post(
-                        f"{API_URL}/chat/",
-                        json={
-                            "question": question,
-                            "paper_id": paper_id,
-                            "top_k": 3,
-                        },
-                        timeout=200,
+                    st.button(
+                        "📄 View highlighted source",
+                        key=f"source_{message_id}_{i}",
+                        on_click=open_source,
+                        args=(source,),
+                        use_container_width=True
                     )
 
-                    response.raise_for_status()
-                    result = response.json()
+                    st.divider()
 
-                    answer = result["answer"]
-                    sources = result.get("sources", [])
+    # Split-screen layout
+    if st.session_state.pdf_viewer:
+        chat_col, pdf_col = st.columns([1, 1.2])
+    else:
+        chat_col = st.container()
+        pdf_col = None
 
-                    st.markdown(answer)
-                    display_sources(sources)
+    with chat_col:
 
-                    st.session_state.messages.append({
-                        "role": "assistant",
-                        "content": answer,
-                        "sources": sources,
-                    })
+        paper_options = {"All papers": None}
 
-                except requests.RequestException as exc:
-                    st.error(f"Request failed: {exc}")
+        for paper in papers:
+            paper_options[
+                f"{paper['title']} (ID: {paper['id']})"
+            ] = paper["id"]
 
+        selected_paper = st.selectbox(
+            "Select research paper",
+            list(paper_options.keys())
+        )
+
+        paper_id = paper_options[selected_paper]
+
+        if st.button("Clear conversation"):
+            st.session_state.messages = []
+            st.session_state.pdf_viewer = None
+            st.rerun()
+
+        for message_id, message in enumerate(
+            st.session_state.messages
+        ):
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+                display_sources(
+                    message.get("sources", []),
+                    message_id
+                )
+
+        question = st.chat_input(
+            "Ask a research question..."
+        )
+
+        if question:
+            st.session_state.messages.append({
+                "role": "user",
+                "content": question
+            })
+
+            with st.chat_message("user"):
+                st.markdown(question)
+
+            with st.chat_message("assistant"):
+                with st.spinner(
+                    "Analyzing research papers..."
+                ):
+                    try:
+                        response = requests.post(
+                            f"{API_URL}/chat/",
+                            json={
+                                "question": question,
+                                "paper_id": paper_id,
+                                "top_k": 3
+                            },
+                            timeout=200
+                        )
+
+                        response.raise_for_status()
+                        result = response.json()
+
+                        st.session_state.messages.append({
+                            "role": "assistant",
+                            "content": result["answer"],
+                            "sources": result.get(
+                                "sources", []
+                            )
+                        })
+
+                        st.rerun()
+
+                    except requests.RequestException as exc:
+                        st.error(f"Request failed: {exc}")
+
+    # Interactive PDF viewer
+    if pdf_col is not None:
+
+        with pdf_col:
+
+            viewer = st.session_state.pdf_viewer
+
+            header_col, close_col = st.columns([5, 1])
+
+            with header_col:
+                st.subheader("📄 Research Source")
+
+            with close_col:
+                st.button(
+                    "✕",
+                    key="close_pdf",
+                    on_click=close_viewer
+                )
+
+            st.markdown(f"**{viewer['title']}**")
+
+            try:
+                response = requests.get(
+                    f"{API_URL}/papers/{viewer['paper_id']}",
+                    timeout=10
+                )
+
+                response.raise_for_status()
+                paper = response.json()
+
+                pdf_path = paper.get("pdf_path")
+
+                if not pdf_path:
+                    st.warning(
+                        "No PDF is attached to this paper."
+                    )
+
+                elif not Path(pdf_path).is_file():
+                    st.error("Original PDF file not found.")
+
+                else:
+                    source_text = (
+                        viewer["source_text"]
+                        if viewer["page_number"]
+                        == viewer["source_page"]
+                        else None
+                    )
+
+                    rendered = render_pdf_page(
+                        pdf_path,
+                        viewer["page_number"],
+                        source_text
+                    )
+
+                    current_page = rendered["page_number"]
+                    total_pages = rendered["total_pages"]
+
+                    viewer["page_number"] = current_page
+
+                    prev_col, page_col, next_col = st.columns(
+                        [1, 2, 1]
+                    )
+
+                    with prev_col:
+                        st.button(
+                            "◀ Previous",
+                            disabled=current_page <= 1,
+                            on_click=change_page,
+                            args=(-1,),
+                            key="previous_pdf"
+                        )
+
+                    with page_col:
+                        st.markdown(
+                            f"**Page {current_page} "
+                            f"/ {total_pages}**"
+                        )
+
+                    with next_col:
+                        st.button(
+                            "Next ▶",
+                            disabled=current_page >= total_pages,
+                            on_click=change_page,
+                            args=(1,),
+                            key="next_pdf"
+                        )
+
+                    if source_text:
+                        if rendered["highlighted"]:
+                            st.success(
+                                "Retrieved passage highlighted."
+                            )
+                        else:
+                            st.warning(
+                                "Source page located, but exact "
+                                "highlighting was unavailable."
+                            )
+
+                    st.image(
+                        rendered["image"],
+                        use_container_width=True
+                    )
+
+                    with open(pdf_path, "rb") as pdf_file:
+                        st.download_button(
+                            "Download Original PDF",
+                            data=pdf_file.read(),
+                            file_name=Path(pdf_path).name,
+                            mime="application/pdf"
+                        )
+
+            except Exception as exc:
+                st.error(f"PDF viewer error: {exc}")
+                
 # Upload Papers
 elif page == "Upload Papers":
     import hashlib
