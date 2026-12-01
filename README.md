@@ -14,6 +14,10 @@ Developed as a lightweight academic research platform for an internship project,
 - Context-aware answers using Retrieval-Augmented Generation.
 - Supporting research passages, page numbers, and similarity scores.
 - Local LLM inference through Ollama.
+- Interactive side-by-side PDF viewer.
+- Automatic navigation to retrieved source pages.
+- Coordinate-based research passage highlighting.
+- PDF page navigation and original document download.
 
 ### Automated PDF Processing
 
@@ -216,6 +220,8 @@ Development software and AI inference cost: $0, excluding hardware and electrici
 - Citation statistics depend on the completeness of the uploaded dataset.
 - Citation trends group accumulated citations by publication year.
 - Advanced bibliometric networks are outside the current project scope.
+- PDF highlighting relies on approximate text matching and may be incomplete for complex document layouts.
+- The PDF viewer requires the frontend and backend to share access to local document storage.
 
 ## Future Improvements
 
